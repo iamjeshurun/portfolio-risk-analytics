@@ -72,3 +72,46 @@ def test_revision_without_new_information_changes_nothing(db):
     v2, why = pit.revise(db, v1, known_at=datetime(2026, 3, 3))
     assert v2.body.replace("2026-03-03", "2026-03-02") == v1.body
     assert why["changed_metrics"] == {} and why["changed_inputs"] == []
+
+
+def test_split_and_distribution_adjusted_prices_match_independent_metrics(db):
+    # Pre-split prices are divided by two. The ex-distribution adjusted level
+    # includes the cash distribution, so a fall from 55 to 54 is flat at 55.
+    from statistics import mean, stdev
+    from math import sqrt
+
+    days = pd.bdate_range("2026-01-02", periods=23)
+    adjusted = [50.0] * 19 + [55.0, 55.0, 49.5, 54.45]
+    raw = [100.0] * 19 + [110.0, 54.0, 48.6, 53.46]
+    pit.record_observations(db, "AAA", pd.Series(raw, index=days), T1)
+    request = {**REQUEST, "holdings": [{"symbol": "AAA", "weight": 1.0}],
+               "end": days[-1].date().isoformat(), "risk_free_rate": 0.0}
+    v1 = pit.issue(db, request, T1)
+    pit.record_observations(db, "AAA", pd.Series(adjusted, index=days), T2)
+    v2, changes = pit.revise(db, v1, T2)
+    daily = [0.0] * 18 + [0.1, 0.0, -0.1, 0.1]
+    expected = {
+        "total_return": 0.089,
+        "annualized_return": 1.089 ** (252 / 22) - 1,
+        "annualized_volatility": stdev(daily) * sqrt(252),
+        "max_drawdown": -0.1,
+        "sharpe_ratio": mean(daily) / stdev(daily) * sqrt(252),
+    }
+    assert json.loads(v2.body)["metrics"] == pytest.approx(expected)
+    assert pit.reproduce(db, v1) == v1.body
+    assert set(changes["changed_metrics"]) == set(expected)
+    assert all(change["inputs"] == changes["changed_inputs"] for change in changes["changed_metrics"].values())
+
+
+def test_point_in_time_report_rejects_missing_interior_price(db):
+    from app.errors import AppError
+
+    load(db)
+    days = series(50, -0.1).index
+    clean_later = series(50, -0.1).drop(days[10])
+    pit.record_observations(db, "CCC", clean_later, T1)
+    request = {**REQUEST, "holdings": [{"symbol": "AAA", "weight": .6},
+                                     {"symbol": "CCC", "weight": .4}]}
+    with pytest.raises(AppError) as error:
+        pit.issue(db, request, T1)
+    assert error.value.code == "MISSING_DATA"

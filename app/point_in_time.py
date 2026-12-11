@@ -104,6 +104,6 @@ def revise(db: Session, report: IssuedReport, known_at: datetime) -> tuple[Issue
     changed_inputs = [{"symbol": s, "date": d.isoformat(), "was": before.get(s, {}).get(d), "now": v}
                       for s in symbols for d, v in sorted(after.get(s, {}).items())
                       if start <= d <= end and before.get(s, {}).get(d) != v]
-    changed_metrics = {k: {"was": old_m[k], "now": new_m[k]} for k in old_m if old_m[k] != new_m[k]}
+    changed_metrics = {k: {"was": old_m[k], "now": new_m[k], "inputs": changed_inputs} for k in old_m if old_m[k] != new_m[k]}
     return new, {"supersedes": report.id, "changed_metrics": changed_metrics, "changed_inputs": changed_inputs,
                  "explained": bool(changed_inputs) or not changed_metrics}
