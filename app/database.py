@@ -45,6 +45,35 @@ class PriceFetch(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
 
 
+class PriceObservation(Base):
+    """Append-only bitemporal price history: `date` is when the price applies (effective date),
+    `observed_at` is when this system learned it (knowledge date). Corrections are new rows."""
+
+    __tablename__ = "price_observations"
+    __table_args__ = (UniqueConstraint("symbol", "date", "source", "observed_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(10), index=True)
+    date: Mapped[date] = mapped_column(Date)
+    adjusted_close: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(32))
+    observed_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+
+
+class IssuedReport(Base):
+    """An issued analysis, pinned to a knowledge date. Never updated; a revision is a new row."""
+
+    __tablename__ = "issued_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request: Mapped[dict] = mapped_column(JSON)  # holdings, start, end, risk_free_rate
+    known_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    body: Mapped[str] = mapped_column(String)  # exact issued bytes (canonical JSON)
+    body_sha256: Mapped[str] = mapped_column(String(64))
+    supersedes_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Portfolio(Base):
     __tablename__ = "portfolios"
 
